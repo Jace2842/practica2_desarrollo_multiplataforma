@@ -31,35 +31,46 @@ export default function Home() {
   const [selectedYear, setSelectedYear] = useState("");
   const [selectedGenre, setSelectedGenre] = useState("");
   const [sortBy, setSortBy] = useState("popularity.desc");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
 
   // Cargar películas populares al montar el componente
   useEffect(() => {
-    fetchPopularMovies();
+    fetchPopularMovies(1);
   }, []);
 
-  const fetchPopularMovies = async () => {
+  const fetchPopularMovies = async (page = 1) => {
     setLoading(true);
     setError("");
     try {
-      let url = `${TMDB_BASE_URL}/movie/popular?api_key=${TMDB_API_KEY}&language=es-ES&page=1`;
+  let url = `${TMDB_BASE_URL}/movie/popular?api_key=${TMDB_API_KEY}&language=es-ES&page=${page}`;
       
       // Aplicar filtros si están seleccionados
       if (selectedYear) {
-        url = `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=es-ES&sort_by=${sortBy}&page=1&primary_release_year=${selectedYear}`;
+        url = `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=es-ES&sort_by=${sortBy}&page=${page}&primary_release_year=${selectedYear}`;
       } else if (selectedGenre) {
-        url = `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=es-ES&sort_by=${sortBy}&page=1&with_genres=${selectedGenre}`;
+        url = `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=es-ES&sort_by=${sortBy}&page=${page}&with_genres=${selectedGenre}`;
       } else if (sortBy !== "popularity.desc") {
-        url = `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=es-ES&sort_by=${sortBy}&page=1`;
+        url = `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=es-ES&sort_by=${sortBy}&page=${page}`;
       }
-      
+
       if (selectedYear && selectedGenre) {
-        url = `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=es-ES&sort_by=${sortBy}&page=1&primary_release_year=${selectedYear}&with_genres=${selectedGenre}`;
+        url = `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&language=es-ES&sort_by=${sortBy}&page=${page}&primary_release_year=${selectedYear}&with_genres=${selectedGenre}`;
+      }
+
+      // Si se ordena por valoración, requerir mínimo 50 votos
+      if (sortBy.includes("vote_average")) {
+        // Añadir el parámetro para filtrar por conteo de votos
+        const sep = url.includes("?") ? "&" : "?";
+        url = `${url}${sep}vote_count.gte=50`;
       }
       
       const response = await fetch(url);
       if (!response.ok) throw new Error("Error al cargar películas populares");
       const data = await response.json();
-      setMovies(data.results);
+  setMovies(data.results);
+  setCurrentPage(data.page ?? page);
+  setTotalPages(data.total_pages ?? 1);
     } catch (err) {
       setError("Error al cargar las películas. Por favor, verifica tu API key.");
       console.error(err);
@@ -71,14 +82,15 @@ export default function Home() {
   // Recargar películas cuando cambien los filtros
   useEffect(() => {
     if (!searchQuery) {
-      fetchPopularMovies();
+      // reset to first page when filters change
+      fetchPopularMovies(1);
     }
   }, [selectedYear, selectedGenre, sortBy]);
 
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // perform search with optional page
+  const performSearch = async (page = 1) => {
     if (!searchQuery.trim()) {
-      fetchPopularMovies();
+      fetchPopularMovies(page);
       return;
     }
 
@@ -87,7 +99,7 @@ export default function Home() {
     try {
       let url = `${TMDB_BASE_URL}/search/movie?api_key=${TMDB_API_KEY}&language=es-ES&query=${encodeURIComponent(
         searchQuery
-      )}&page=1`;
+      )}&page=${page}`;
       
       // Agregar año a la búsqueda si está seleccionado
       if (selectedYear) {
@@ -105,8 +117,15 @@ export default function Home() {
           movie.genre_ids && movie.genre_ids.includes(parseInt(selectedGenre))
         );
       }
-      
+
+      // Si se está ordenando por valoración, eliminar resultados con menos de 50 votos
+      if (sortBy.includes("vote_average")) {
+        filteredResults = filteredResults.filter((movie: Movie) => movie.vote_count >= 50);
+      }
+
       setMovies(filteredResults);
+      setCurrentPage(data.page ?? page);
+      setTotalPages(data.total_pages ?? 1);
       if (filteredResults.length === 0) {
         setError("No se encontraron películas con esos criterios.");
       }
@@ -118,12 +137,18 @@ export default function Home() {
     }
   };
 
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    performSearch(1);
+  };
+
   const clearFilters = () => {
     setSearchQuery("");
     setSelectedYear("");
     setSelectedGenre("");
     setSortBy("popularity.desc");
-    fetchPopularMovies();
+    setCurrentPage(1);
+    fetchPopularMovies(1);
   };
 
   const currentYear = new Date().getFullYear();
@@ -161,11 +186,11 @@ export default function Home() {
                   <select
                     value={selectedYear}
                     onChange={(e) => setSelectedYear(e.target.value)}
-                    className="w-full px-4 py-3 rounded-2xl bg-gray-50 border-2 border-gray-200 focus:border-purple-400 focus:outline-none transition-all"
+                    className="w-full px-4 py-3 rounded-2xl bg-gray-50 border-2 border-gray-200 focus:border-purple-400 focus:outline-none transition-all text-black"
                   >
-                    <option value="">Todos los años</option>
+                    <option value="" className="text-black">Todos los años</option>
                     {years.map((year) => (
-                      <option key={year} value={year}>{year}</option>
+                      <option key={year} value={year} className="text-black">{year}</option>
                     ))}
                   </select>
                 </div>
@@ -176,28 +201,28 @@ export default function Home() {
                   <select
                     value={selectedGenre}
                     onChange={(e) => setSelectedGenre(e.target.value)}
-                    className="w-full px-4 py-3 rounded-2xl bg-gray-50 border-2 border-gray-200 focus:border-purple-400 focus:outline-none transition-all"
+                    className="w-full px-4 py-3 rounded-2xl bg-gray-50 border-2 border-gray-200 focus:border-purple-400 focus:outline-none transition-all text-black"
                   >
-                    <option value="">Todos los géneros</option>
-                    <option value="28">Acción</option>
-                    <option value="12">Aventura</option>
-                    <option value="16">Animación</option>
-                    <option value="35">Comedia</option>
-                    <option value="80">Crimen</option>
-                    <option value="99">Documental</option>
-                    <option value="18">Drama</option>
-                    <option value="10751">Familiar</option>
-                    <option value="14">Fantasía</option>
-                    <option value="36">Historia</option>
-                    <option value="27">Terror</option>
-                    <option value="10402">Música</option>
-                    <option value="9648">Misterio</option>
-                    <option value="10749">Romance</option>
-                    <option value="878">Ciencia Ficción</option>
-                    <option value="10770">TV Movie</option>
-                    <option value="53">Suspense</option>
-                    <option value="10752">Bélica</option>
-                    <option value="37">Western</option>
+                    <option value="" className="text-black">Todos los géneros</option>
+                    <option value="28" className="text-black">Acción</option>
+                    <option value="12" className="text-black">Aventura</option>
+                    <option value="16" className="text-black">Animación</option>
+                    <option value="35" className="text-black">Comedia</option>
+                    <option value="80" className="text-black">Crimen</option>
+                    <option value="99" className="text-black">Documental</option>
+                    <option value="18" className="text-black">Drama</option>
+                    <option value="10751" className="text-black">Familiar</option>
+                    <option value="14" className="text-black">Fantasía</option>
+                    <option value="36" className="text-black">Historia</option>
+                    <option value="27" className="text-black">Terror</option>
+                    <option value="10402" className="text-black">Música</option>
+                    <option value="9648" className="text-black">Misterio</option>
+                    <option value="10749" className="text-black">Romance</option>
+                    <option value="878" className="text-black">Ciencia Ficción</option>
+                    <option value="10770" className="text-black">TV Movie</option>
+                    <option value="53" className="text-black">Suspense</option>
+                    <option value="10752" className="text-black">Bélica</option>
+                    <option value="37" className="text-black">Western</option>
                   </select>
                 </div>
                 
@@ -207,16 +232,16 @@ export default function Home() {
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value)}
-                    className="w-full px-4 py-3 rounded-2xl bg-gray-50 border-2 border-gray-200 focus:border-purple-400 focus:outline-none transition-all"
+                    className="w-full px-4 py-3 rounded-2xl bg-gray-50 border-2 border-gray-200 focus:border-purple-400 focus:outline-none transition-all text-black"
                   >
-                    <option value="popularity.desc">Más populares</option>
-                    <option value="popularity.asc">Menos populares</option>
-                    <option value="vote_average.desc">Mejor valoradas</option>
-                    <option value="vote_average.asc">Peor valoradas</option>
-                    <option value="release_date.desc">Más recientes</option>
-                    <option value="release_date.asc">Más antiguas</option>
-                    <option value="title.asc">Título (A-Z)</option>
-                    <option value="title.desc">Título (Z-A)</option>
+                    <option value="popularity.desc" className="text-black">Más populares</option>
+                    <option value="popularity.asc" className="text-black">Menos populares</option>
+                    <option value="vote_average.desc" className="text-black">Mejor valoradas</option>
+                    <option value="vote_average.asc" className="text-black">Peor valoradas</option>
+                    <option value="release_date.desc" className="text-black">Más recientes</option>
+                    <option value="release_date.asc" className="text-black">Más antiguas</option>
+                    <option value="title.asc" className="text-black">Título (A-Z)</option>
+                    <option value="title.desc" className="text-black">Título (Z-A)</option>
                   </select>
                 </div>
               </div>
@@ -260,11 +285,42 @@ export default function Home() {
 
         {/* Grid de películas */}
         {!loading && movies.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-8">
-            {movies.map((movie) => (
-              <MovieCard key={movie.id} movie={movie} />
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-8">
+              {movies.map((movie) => (
+                <MovieCard key={movie.id} movie={movie} />
+              ))}
+            </div>
+
+            {/* Paginación simple */}
+            <div className="flex items-center justify-center gap-4 mt-8 bg-white/60 backdrop-blur-sm p-3 rounded-lg shadow-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  const prev = Math.max(1, currentPage - 1);
+                  if (searchQuery) performSearch(prev); else fetchPopularMovies(prev);
+                }}
+                disabled={currentPage <= 1}
+                className="px-4 py-2 bg-white border border-gray-200 rounded-lg shadow-sm hover:bg-gray-100 text-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition"
+              >
+                ◀ Prev
+              </button>
+
+              <span className="font-semibold px-3 py-1 bg-white rounded-md shadow-inner text-gray-800">Página {currentPage} de {totalPages}</span>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const next = Math.min(totalPages, currentPage + 1);
+                  if (searchQuery) performSearch(next); else fetchPopularMovies(next);
+                }}
+                disabled={currentPage >= totalPages}
+                className="px-4 py-2 bg-gradient-to-r from-purple-500 to-blue-500 hover:from-purple-600 hover:to-blue-600 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed font-semibold shadow-lg transition"
+              >
+                Next ▶
+              </button>
+            </div>
+          </>
         )}
 
         {/* Sin resultados */}
